@@ -16,3 +16,4 @@ scipy
 h5py
 transformers==4.56.2
 tqdm
+colorlog==6.9.0

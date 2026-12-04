@@ -1,0 +1,9 @@
+.git
+.venv
+__pycache__
+.pytest_cache
+outputs
+ckpts
+data/scannet_data
+deploy/aws/job.json
+.env

@@ -1,0 +1,7 @@
+MVGGT_IMAGE=mvggt-training:local
+MVGGT_CONFIG=/etc/mvggt/job.json
+MVGGT_WORKSPACE=/mnt/mvggt
+AWS_REGION=us-east-1
+AWS_DEFAULT_REGION=us-east-1
+# For a private/gated HF repository, put the raw read token in Secrets Manager.
+# HF_TOKEN_SECRET_ID=arn:aws:secretsmanager:us-east-1:ACCOUNT:secret:HF_TOKEN

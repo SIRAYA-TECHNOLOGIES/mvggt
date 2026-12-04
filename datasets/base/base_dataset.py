@@ -10,6 +10,8 @@ from .transforms import *
 import pandas as pd
 from .utils import *
 import torch
+import random
+import copy
 
 class BaseDataset(EasyDataset):
     def __init__(
@@ -63,6 +65,18 @@ class BaseDataset(EasyDataset):
         self.max_refetch = max_refetch
 
         self.random_sample_thres = random_sample_thres  # default not to do that
+
+    def state_dict(self):
+        """Preserve per-worker augmentation state for StatefulDataLoader snapshots."""
+        return {"rng": copy.deepcopy(self._rng.bit_generator.state),
+                "numpy": np.random.get_state(), "python": random.getstate(),
+                "torch": torch.get_rng_state()}
+
+    def load_state_dict(self, state):
+        self._rng.bit_generator.state = state["rng"]
+        np.random.set_state(state["numpy"])
+        random.setstate(state["python"])
+        torch.set_rng_state(state["torch"])
 
     def convert_attributes(self):
         def _is_equivalent(original, converted):

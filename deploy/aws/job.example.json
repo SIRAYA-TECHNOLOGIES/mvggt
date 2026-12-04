@@ -1,0 +1,46 @@
+{
+  "run_id": "mvggt-experiment-001",
+  "workspace": "/workspace",
+  "repository": {
+    "url": "https://github.com/SIRAYA-TECHNOLOGIES/mvggt.git",
+    "revision": "main"
+  },
+  "artifacts": [
+    {
+      "repo_id": "REPLACE_ORG/REPLACE_SCANNET_DATASET",
+      "repo_type": "dataset",
+      "revision": "main",
+      "target": "data/scannet_data"
+    },
+    {
+      "repo_id": "yyfz233/Pi3",
+      "repo_type": "model",
+      "revision": "main",
+      "target": "ckpts/Pi3"
+    },
+    {
+      "repo_id": "FacebookAI/roberta-base",
+      "repo_type": "model",
+      "revision": "main",
+      "target": "ckpts/roberta-base"
+    }
+  ],
+  "checkpoint": {
+    "s3_uri": "s3://REPLACE_BUCKET/mvggt/mvggt-experiment-001",
+    "interval_steps": 100,
+    "keep_local": 2
+  },
+  "training": {
+    "num_processes": 8,
+    "num_machines": 1,
+    "command": [
+      "accelerate", "launch", "--config_file", "configs/accelerate/ddp.yaml",
+      "--gpu_ids", "all", "--num_processes", "{num_processes}",
+      "--num_machines", "{num_machines}", "--machine_rank", "{machine_rank}",
+      "--main_process_ip", "{main_process_ip}", "--main_process_port", "{main_process_port}",
+      "scripts/train_mvggt.py", "train=train_mvggt_refer_lowres",
+      "name=mvggt-experiment-001", "log.output_dir={run_dir}",
+      "log.ckpt_dir={run_dir}/checkpoints"
+    ]
+  }
+}

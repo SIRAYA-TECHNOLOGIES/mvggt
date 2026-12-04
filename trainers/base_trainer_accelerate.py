@@ -18,6 +18,7 @@ from PIL import Image
 import numpy as np
 from collections import defaultdict
 import torch.nn.functional as F
+from cloud_training.checkpoint import SpotCheckpoint, RemainingBatches
 from datasets import create_dataloader
 # from model.network import Network
 from utils.misc import get_logger, is_logging_process, pretty_print_hydra_config, move_to_device, get_rank
@@ -195,10 +196,23 @@ class BaseTrainer:
             f"Number of model trainable parameters = {self.n_learnable_parameters / 1e6:.2f}M"
         )
 
-        # Auto resume the checkpoint
-        latest_epoch = self.auto_resume()
-        self.initial_global_step = self.iters_per_epoch * latest_epoch
-        self.first_epoch = latest_epoch
+        self.cloud_checkpoint = None
+        self.cloud_resume_batch = 0
+        self.cloud_stop_requested = False
+        self.cloud_best_metric = None
+        if os.environ.get("MVGGT_CHECKPOINT_DIR"):
+            self.cloud_checkpoint = SpotCheckpoint(self.accelerator, self.train_loader)
+            resumed = self.cloud_checkpoint.restore()
+            self.first_epoch = resumed["epoch"] if resumed else 0
+            self.initial_global_step = resumed["step"] if resumed else 0
+            self.cloud_resume_batch = resumed["batch"] if resumed else 0
+            self.cloud_best_metric = resumed.get("best_metric") if resumed else None
+            if self.cloud_resume_batch > self.iters_per_epoch:
+                raise ValueError("Checkpoint batch position exceeds configured epoch length")
+        else:
+            latest_epoch = self.auto_resume()
+            self.initial_global_step = self.iters_per_epoch * latest_epoch
+            self.first_epoch = latest_epoch
 
         os.makedirs(self.cfg.log.ckpt_dir, exist_ok=True)
 
@@ -228,7 +242,7 @@ class BaseTrainer:
         self.accelerator.wait_for_everyone()
 
         # Initialize variable to track the best validation metric
-        best_val_metric = -float('inf')  # For metrics like IoU, higher is better
+        best_val_metric = self.cloud_best_metric if self.cloud_best_metric is not None else -float('inf')
         best_model_path = None
 
         for epoch in range(self.first_epoch, self.cfg.train.num_epoch):
@@ -237,6 +251,17 @@ class BaseTrainer:
             self.before_epoch(epoch)
 
             train_stats = self.train_one_epoch(epoch)
+
+            if self.cloud_stop_requested:
+                self.log_info("Training stopped after saving a durable checkpoint")
+                break
+
+            if self.cloud_checkpoint:
+                # Save before validation so restoring this boundary repeats validation,
+                # without repeating any optimizer updates from the completed epoch.
+                self.cloud_checkpoint.save(step=self.global_step, epoch=epoch,
+                                           batch=self.iters_per_epoch,
+                                           best_metric=self.cloud_best_metric)
 
             # Perform validation at the end of each epoch
             val_stats, current_epoch_details = self.validate(epoch)
@@ -251,6 +276,8 @@ class BaseTrainer:
                 )
                 self.accelerator.save_state(best_model_path, safe_serialization=False)
                 self.log_info(f"Saved best model at epoch {epoch} with val_metric: {best_val_metric:.4f}")
+
+            self.cloud_best_metric = best_val_metric
 
             self.accelerator.wait_for_everyone()
 
@@ -1036,7 +1063,8 @@ class BaseTrainer:
         # )
         header = "Epoch: [{}]".format(epoch)
         loss_details_dict = {}
-        start_steps = epoch * self.iters_per_epoch
+        offset = self.cloud_resume_batch if epoch == self.first_epoch else 0
+        start_steps = self.initial_global_step if epoch == self.first_epoch else epoch * self.iters_per_epoch
         self.global_step = start_steps
 
         self.log_info(
@@ -1045,9 +1073,15 @@ class BaseTrainer:
             )
         )
 
+        loader = self.train_loader
+        if self.cloud_checkpoint:
+            loader = RemainingBatches(self.train_loader, self.iters_per_epoch - offset)
+            if not len(loader):
+                return {}
+
         for it, batch in enumerate(metric_logger.log_every(
-            self.train_loader, self.cfg.train.print_freq, header
-        )):
+            loader, self.cfg.train.print_freq, header
+        ), start=offset):
             
             if it >= self.iters_per_epoch:
                 break
@@ -1150,6 +1184,15 @@ class BaseTrainer:
                     self.accelerator.log({"grad_norm": grad_norm}, step=start_steps)
 
                     self.global_step = start_steps
+
+            if self.cloud_checkpoint:
+                stopping = self.cloud_checkpoint.should_stop()
+                if stopping or self.global_step % self.cloud_checkpoint.interval == 0:
+                    self.cloud_checkpoint.save(step=self.global_step, epoch=epoch, batch=it + 1,
+                                               best_metric=self.cloud_best_metric)
+                if stopping:
+                    self.cloud_stop_requested = True
+                    break
 
         return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
 

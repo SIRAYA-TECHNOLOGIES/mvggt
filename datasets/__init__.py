@@ -3,6 +3,8 @@ from .scannet_dataset import ScannetDataset
 
 from utils.misc import get_world_size, get_rank
 from torch.utils.data import DataLoader
+import os
+import torch
 import hydra
 from datasets.base.base_dataset import sample_resolutions, unified_collate_fn
 from datasets.base.batched_sampler import DynamicBatchSampler, DynamicDistributedSampler
@@ -29,6 +31,9 @@ def create_dataloader(cfg, mode):
         DataLoader: A PyTorch DataLoader instance.
     """
     data_loader = DataLoader
+    if mode == 'train' and os.environ.get("MVGGT_CHECKPOINT_DIR"):
+        from torchdata.stateful_dataloader import StatefulDataLoader
+        data_loader = StatefulDataLoader
 
     # --- 1. Select Configuration based on Mode ---
     # Determine which part of the configuration to use based on whether we are in 'train' or 'test' mode.
@@ -169,7 +174,9 @@ def create_dataloader(cfg, mode):
         batch_sampler=batch_sampler,
         num_workers=num_workers,
         pin_memory=True,
-        persistent_workers=True,
-        prefetch_factor=2,
+        generator=(torch.Generator().manual_seed(cfg.train.base_seed + rank)
+                   if os.environ.get("MVGGT_CHECKPOINT_DIR") else None),
+        persistent_workers=num_workers > 0,
+        prefetch_factor=2 if num_workers > 0 else None,
         collate_fn=unified_collate_fn
     )

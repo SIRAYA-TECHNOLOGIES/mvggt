@@ -1,0 +1,5 @@
+-r ../../requirements.txt
+torchdata==0.9.0
+boto3>=1.35,<2
+tensorboard>=2.18,<3
+nvidia-ml-py>=12

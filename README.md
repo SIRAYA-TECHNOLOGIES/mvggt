@@ -60,6 +60,10 @@ We propose the **Multimodal Visual Geometry Grounded Transformer (MVGGT)**, an e
 
 > **Note:** For interactive 3D visualizations and video comparisons with other methods, please visit our [**Project Page**](https://sosppxo.github.io/mvggt.github.io/).
 
+## AWS Spot training
+
+This fork includes a Python 3.12 / PyTorch 2.5.1 / CUDA 12.4 container, configurable Git and Hugging Face inputs, boot-time training, and completed-checkpoint synchronization to S3. See [AWS training deployment](deploy/aws/README.md) for configuration, IAM, startup, checkpoint recovery, and validation commands.
+
 ## 🛠️ Installation
 
 ### 1. Clone the repository
