@@ -4,9 +4,13 @@ Run the official MVGGT trainer in a reusable container. Code and Hugging Face re
 
 ## Build the environment image
 
+Use the fork's **Actions → Cloud training → Run workflow**, with `build_image=true`. GitHub-hosted Linux runners execute the CPU checks, build the x86-64 image, verify PyTorch/CUDA package imports during the build, and publish it to `ghcr.io/siraya-technologies/mvggt-training`. This requires no local image build or GPU instance.
+
+Published tags are `main` and the full Git commit SHA. Set `MVGGT_IMAGE` to a commit tag or image digest for each experiment. GHCR package access follows the package's configured permissions; private packages require registry authentication with read access on the server before pulling. Keep registry credentials outside this repository.
+
 The image uses Python 3.12, the upstream PyTorch 2.5.1 / torchvision 0.20.1 versions, CUDA 12.4 wheels, Accelerate 1.10.1, and torchdata 0.9.0. The Python base image is digest-pinned and all Python dependencies are hash-locked in `requirements.lock`. `colorlog` is included because upstream Hydra logging references it.
 
-Build for the x86-64 architecture of H100/H200 EC2 instances:
+For a manual build on an x86-64 cloud build machine:
 
 ```sh
 docker build --platform linux/amd64 -f deploy/aws/Dockerfile -t mvggt-training:local .
@@ -52,7 +56,7 @@ Use an HF read token for private/gated repositories. Supply `HF_TOKEN` through t
 To prefetch code and HF files on a CPU machine before paying for GPU time, attach and mount the work volume there, then run the image without `--gpus`:
 
 ```sh
-docker run --rm --network host --mount type=bind,src=/mnt/mvggt,dst=/workspace --mount type=bind,src=/etc/mvggt/job.json,dst=/config/job.json,readonly --env HF_TOKEN mvggt-training:local --config /config/job.json --prepare-only
+docker run --rm --network host --mount type=bind,src=/mnt/mvggt,dst=/workspace --mount type=bind,src=/etc/mvggt/job.json,dst=/config/job.json,readonly --env HF_TOKEN ghcr.io/siraya-technologies/mvggt-training:main --config /config/job.json --prepare-only
 ```
 
 This mode prepares the work disk without starting training or contacting the S3 checkpoint store. For private HF credentials stored in Secrets Manager, also pass `HF_TOKEN_SECRET_ID` and the AWS region. Unmount/detach the volume before moving it to the GPU instance in the same AZ. To stage data for other AZs, use a snapshot or fetch from HF into a new work volume there.
@@ -67,7 +71,7 @@ Install the service on the prepared CPU host or GPU machine:
 sudo bash deploy/aws/install-service.sh
 ```
 
-The installer enables startup on subsequent boots and does not start training immediately. Edit `/etc/mvggt/job.json` and `/etc/mvggt/environment`; ensure `MVGGT_IMAGE` exists on the host. To build once and distribute to other hosts, tag and push the image to a registry you control, then use an immutable image digest in the environment file.
+The installer enables startup on subsequent boots and does not start training immediately. Edit `/etc/mvggt/job.json` and `/etc/mvggt/environment`; ensure the server can pull `MVGGT_IMAGE`. Use the GHCR image built by Actions, preferably pinned to its immutable digest.
 
 The normal boot sequence is:
 
@@ -118,4 +122,4 @@ shellcheck deploy/aws/run.sh deploy/aws/install-service.sh
 docker run --rm --entrypoint python mvggt-training:local -c 'import torch; print(torch.__version__, torch.version.cuda)'
 ```
 
-The CPU tests cover complete/partial S3 publication, restoration onto a fresh work directory, model/optimizer/scheduler and DataLoader continuity, dataset configuration, archive paths, and requested Git revisions. The GitHub workflow runs these checks and supports a manual image build. A real HF dataset run, eight-GPU training and 32-GPU/EFA performance must be validated after dataset IDs, bucket and instance profile are configured. No GPU instance is launched by these scripts or CI.
+The CPU tests cover complete/partial S3 publication, restoration onto a fresh work directory, model/optimizer/scheduler and DataLoader continuity, dataset configuration, archive paths, and requested Git revisions. GitHub Actions runs these checks and builds/publishes the image on manual dispatch. A real training-dataset run, eight-GPU training and 32-GPU/EFA performance must be validated after dataset IDs, bucket and instance profile are configured. No GPU instance is launched by these scripts or CI.

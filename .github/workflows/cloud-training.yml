@@ -35,21 +35,36 @@ jobs:
           python -m pytest tests/cloud_training -q
           python -c 'import trainers.mvggt_trainer; from mvggt.models.mvggt_training import MVGGT; import cloud_training.runner'
   image:
+    needs: test
     if: github.event_name == 'workflow_dispatch' && inputs.build_image
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY_IMAGE: ghcr.io/siraya-technologies/mvggt-training
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
+        id: build
         with:
           context: .
           file: deploy/aws/Dockerfile
           platforms: linux/amd64
-          tags: mvggt-training:ci
-          load: true
+          tags: |
+            ${{ env.REGISTRY_IMAGE }}:${{ github.sha }}
+            ${{ env.REGISTRY_IMAGE }}:main
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          push: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Verify the built CUDA runtime without allocating a GPU
+      - name: Verify the published image manifest
         run: |
-          docker run --rm --entrypoint python mvggt-training:ci -c 'import torch; assert torch.version.cuda == "12.4"; print(torch.__version__, torch.version.cuda)'
+          docker buildx imagetools inspect "$REGISTRY_IMAGE@${{ steps.build.outputs.digest }}"

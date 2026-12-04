@@ -1,4 +1,4 @@
-MVGGT_IMAGE=mvggt-training:local
+MVGGT_IMAGE=ghcr.io/siraya-technologies/mvggt-training:main
 MVGGT_CONFIG=/etc/mvggt/job.json
 MVGGT_WORKSPACE=/mnt/mvggt
 AWS_REGION=us-east-1

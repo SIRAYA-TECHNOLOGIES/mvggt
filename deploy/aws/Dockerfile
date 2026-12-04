@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY deploy/aws/requirements.lock /tmp/requirements.lock
 RUN --mount=type=cache,target=/root/.cache/pip \
     PIP_NO_CACHE_DIR=0 python -m pip install --require-hashes -r /tmp/requirements.lock \
-    && python -c "import torch, torchvision, torchdata, accelerate; assert torch.__version__.startswith('2.5.1'); assert torch.version.cuda == '12.4'"
+    && python -c "import torch, torchvision, torchdata, accelerate; from accelerate.utils.imports import is_pynvml_available; assert torch.__version__.startswith('2.5.1'); assert torch.version.cuda == '12.4'; assert is_pynvml_available()"
 
 COPY cloud_training /opt/mvggt-runtime/cloud_training
 COPY deploy/aws/requirements.lock /opt/mvggt-runtime/requirements.lock
